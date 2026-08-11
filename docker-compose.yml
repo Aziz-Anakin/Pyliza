@@ -1,0 +1,41 @@
+services:
+  ollama:
+    image: ollama/ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+    healthcheck:
+      # « démarré » ne suffit pas : le serveur met un moment à accepter l'API.
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # Sans ce service, le modèle n'était jamais tiré et le premier /ask échouait
+  # avec un 404 d'Ollama jusqu'à un pull manuel.
+  ollama-pull:
+    image: ollama/ollama
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      - OLLAMA_HOST=ollama:11434
+    entrypoint: ["ollama", "pull", "${OLLAMA_MODEL:-phi3:mini}"]
+
+  pyliza-bot:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      ollama-pull:
+        condition: service_completed_successfully
+    environment:
+      - OLLAMA_URL=http://ollama:11434
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-phi3:mini}
+
+volumes:
+  ollama_data:
